@@ -1,0 +1,135 @@
+version: '3.8'
+
+services:
+
+  # ── Bases de données ────────────────────────────────────────────────────────
+  db-livres:
+    image: postgres:16-alpine
+    container_name: db-livres
+    environment:
+      POSTGRES_DB: livres_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pg_livres:/var/lib/postgresql/data
+    networks:
+      - bibliotheque-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db-utilisateurs:
+    image: postgres:16-alpine
+    container_name: db-utilisateurs
+    environment:
+      POSTGRES_DB: utilisateurs_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pg_utilisateurs:/var/lib/postgresql/data
+    networks:
+      - bibliotheque-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db-emprunts:
+    image: postgres:16-alpine
+    container_name: db-emprunts
+    environment:
+      POSTGRES_DB: emprunts_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pg_emprunts:/var/lib/postgresql/data
+    networks:
+      - bibliotheque-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Microservices Backend ───────────────────────────────────────────────────
+  service-livres:
+    build:
+      context: ./service-livres
+      dockerfile: Dockerfile
+    container_name: service-livres
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db-livres:5432/livres_db
+    ports:
+      - "8001:8001"
+    depends_on:
+      db-livres:
+        condition: service_healthy
+    networks:
+      - bibliotheque-network
+    restart: unless-stopped
+
+  service-utilisateurs:
+    build:
+      context: ./service-utilisateurs
+      dockerfile: Dockerfile
+    container_name: service-utilisateurs
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db-utilisateurs:5432/utilisateurs_db
+    ports:
+      - "8002:8002"
+    depends_on:
+      db-utilisateurs:
+        condition: service_healthy
+    networks:
+      - bibliotheque-network
+    restart: unless-stopped
+
+  service-emprunts:
+    build:
+      context: ./service-emprunts
+      dockerfile: Dockerfile
+    container_name: service-emprunts
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db-emprunts:5432/emprunts_db
+      SERVICE_LIVRES_URL: http://service-livres:8001
+      SERVICE_UTILISATEURS_URL: http://service-utilisateurs:8002
+    ports:
+      - "8003:8003"
+    depends_on:
+      db-emprunts:
+        condition: service_healthy
+      service-livres:
+        condition: service_started
+      service-utilisateurs:
+        condition: service_started
+    networks:
+      - bibliotheque-network
+    restart: unless-stopped
+
+  # ── Frontend Vue.js ─────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - service-livres
+      - service-utilisateurs
+      - service-emprunts
+    networks:
+      - bibliotheque-network
+    restart: unless-stopped
+
+volumes:
+  pg_livres:
+  pg_utilisateurs:
+  pg_emprunts:
+
+networks:
+  bibliotheque-network:
+    driver: bridge
